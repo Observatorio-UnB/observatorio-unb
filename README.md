@@ -29,6 +29,7 @@ observatorio-unb/
 │   ├── orquestracao.md              # Grafo do Dagster, retry, agenda e backfill
 │   ├── orquestracao/evidencias/     # Logs do retry com o banco derrubado, da falha e do backfill
 │   ├── frescor_sla.md               # Métrica de frescor e SLA da view do painel
+│   ├── verificacao_e3.md            # E3: verificação do zero, num banco vazio, item por item
 │   ├── caracterizacao_da_carga.md   # E1: volume, escrita, leitura, acesso e latência do OLTP
 │   ├── historico_da_origem.md       # E1: como a origem trata histórico e os carimbos de tempo
 │   ├── camada_semantica_e_etl_reverso.md # E4: definição única das métricas e fila de intervenção
@@ -111,6 +112,8 @@ observatorio-unb/
 | Frescor e SLA de uma tabela de consumo | [Frescor e SLA do painel](#frescor-e-sla-do-painel), [docs/frescor_sla.md](docs/frescor_sla.md) |
 | ADR de modelagem analítica e ferramentas | [ADR 0030](docs/adr/0030-modelagem-analitica-e-ferramentas.md): estrela contra Data Vault e OBT, quatro grãos medidos, dbt e Dagster contra a opção nula |
 | Painel que responde à pergunta da E1 | Visão Executiva do painel, a partir de `dbt_marts.painel_cursos_criticos` (roteiro na seção D abaixo) |
+
+Cada item foi rodado de novo num banco vazio no dia da entrega, pelo mesmo job do agendamento mensal: [docs/verificacao_e3.md](docs/verificacao_e3.md), com o resultado de cada um e os dois problemas encontrados e corrigidos.
 
 ## 🧾 Entrega E4 — Plataforma completa, governada e defendida (em andamento)
 

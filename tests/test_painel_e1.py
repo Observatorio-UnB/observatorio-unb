@@ -8,6 +8,7 @@ Uso:
     python3 -m unittest tests/test_painel_e1.py
 """
 
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -58,6 +59,31 @@ class TestPainelE1(unittest.TestCase):
         self.assertIn("dbt_marts.painel_cursos_criticos", legenda)
         self.assertIn(f"{self.total} cursos", legenda)
         self.assertIn("SLA de frescor", legenda)
+
+    def test_04_le_o_banco_sem_a_raiz_no_sys_path(self):
+        """Como no `streamlit run`, que só põe a pasta do app no sys.path.
+
+        Este processo já tem a raiz do projeto no caminho, e o AppTest acima herda isso. Aqui o app
+        roda num interpretador isolado (-I: sem a pasta atual nem o PYTHONPATH) e sem enxergar o
+        export/gold.json, que o CI do Medalhão gera antes dos testes: com o export, o app mostraria a
+        resposta mesmo sem ler o banco. A resposta só aparece se o app achar o pacote src sozinho.
+        """
+        codigo = (
+            "import pathlib, sys\n"
+            "from streamlit.testing.v1 import AppTest\n"
+            "export = pathlib.Path(sys.argv[2]).resolve()\n"
+            "existe = pathlib.Path.exists\n"
+            "pathlib.Path.exists = lambda caminho, *a, **k: caminho.resolve() != export and existe(caminho, *a, **k)\n"
+            "app = AppTest.from_file(sys.argv[1], default_timeout=120).run()\n"
+            "resposta = any(m.value.startswith('**Resposta:**') for m in app.markdown)\n"
+            "fonte = any('dbt_marts.painel_cursos_criticos' in c.value for c in app.caption)\n"
+            "print(resposta and fonte, [e.value for e in app.error])\n"
+        )
+        app = str(BASE_DIR / "src" / "dashboard" / "app.py")
+        export = str(BASE_DIR / "export" / "gold.json")
+        saida = subprocess.run([sys.executable, "-I", "-c", codigo, app, export], cwd=BASE_DIR,
+                               capture_output=True, text=True, timeout=300)
+        self.assertTrue(saida.stdout.startswith("True"), saida.stdout + saida.stderr[-1500:])
 
 
 if __name__ == "__main__":
