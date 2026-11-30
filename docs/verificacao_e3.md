@@ -26,7 +26,7 @@ Conferência feita em 11/11/2026, dia da entrega, para responder a duas pergunta
 
 **1. O painel aberto pelo `streamlit run` não lia o banco.** O `app.py` só punha no `sys.path` a pasta do próprio app. Com o `streamlit run src/dashboard/app.py` do README (e do `CMD` do Dockerfile), o `from src.db.exportar_gold import montar_snapshot` falhava, a exceção era engolida, e o painel caía no `export/gold.json` ou, sem ele, em "Sem dados da gold". Com `python -m streamlit run`, que põe a pasta atual no caminho, o mesmo painel respondia normalmente. O GitHub Pages lê o export e não era afetado.
 
-`tests/test_painel_e1.py` não pegava o erro porque já põe a raiz do projeto no `sys.path` antes de abrir o app. A correção põe a raiz no caminho dentro do `app.py`, como os outros scripts fazem. O teste novo (`test_04_le_o_banco_sem_a_raiz_no_sys_path`) abre o app num interpretador isolado (`python -I`): sem a correção, ele falha com "Sem dados da gold".
+`tests/test_painel_e1.py` não pegava o erro porque já põe a raiz do projeto no `sys.path` antes de abrir o app. A correção (a raiz no caminho dentro do `app.py`, como os outros scripts fazem) entrou na `main` em `dfe9cc6`, em 24/11, já com a guarda contra repetir a entrada a cada rerun do Streamlit. O teste novo (`test_04_le_o_banco_sem_a_raiz_no_sys_path`) abre o app num interpretador isolado (`python -I`) e sem enxergar o `export/gold.json`, que o CI gera antes dos testes: sem a correção, ele falha com "Sem dados da gold", com ou sem o export.
 
 **2. O relatório de qualidade dependia da versão do pandas.** O achado 11 conta os ativos de graduação da lista do SIGAA e descarta os vínculos sem grau com `if row["grau"]`. Com o pandas 2, o grau nulo vem como `None`, que é falso. Com o pandas 3, que o `pandas>=2.0.0` do `requirements.txt` instala hoje no CI e no agendamento, ele vem como `NaN`, que é verdadeiro, e os vínculos sem grau entravam na conta:
 
@@ -35,7 +35,7 @@ Conferência feita em 11/11/2026, dia da entrega, para responder a duas pergunta
 | Coorte de 2022 | 5.698 | 5.772 |
 | Coorte de 2023 | 7.011 | 7.785 |
 
-A diferença é exatamente o número de vínculos sem grau (74 e 774). Por isso o número já tinha alternado no histórico de `docs/relatorio_qualidade.md`, e a próxima atualização mensal ia versionar o valor errado. A contagem passou para `ativos_de_graduacao_por_coorte`, que confere o grau como texto, e `tests/test_unit_auditoria.py` cobre `None`, `NaN` e `pd.NA`. Com a correção, o relatório gerado com o pandas 3 é idêntico ao versionado.
+A diferença é exatamente o número de vínculos sem grau (74 e 774). Por isso o número já tinha alternado no histórico de `docs/relatorio_qualidade.md`, e o valor errado acabou versionado em 24/11 (`b16e186`), num relatório regenerado com o pandas 3. A contagem passou para `ativos_de_graduacao_por_coorte`, que confere o grau como texto, e `tests/test_unit_auditoria.py` cobre `None`, `NaN` e `pd.NA`. Com a correção, o relatório volta a 5.698 e 7.011.
 
 ## Conferido sem problema
 
@@ -46,10 +46,8 @@ A diferença é exatamente o número de vínculos sem grau (74 e 774). Por isso 
 
 ## Pendências fora do código
 
-Não foram alteradas aqui, porque são decisões do time:
+Não foram alteradas aqui, porque são decisões do time. Situação em 29/11/2026:
 
-- **A tag `e3` aponta para `020c993`, que não está no histórico da `main`.** A `main` foi reescrita depois da tag e está em `9d1c444`, com o mesmo conteúdo. O CI de `020c993` falhou na ingestão do portal CKAN, e o de `9d1c444`, com o mesmo conteúdo, passou. Com as correções acima na `main`, vale mover a tag para a commit delas.
-- **A tag `e2` não existe.** O diário de bordo lista a criação dela como pendente. A entrega da E2 está marcada só pela `v1.0.0-r2`.
+- **A tag `e3` aponta para `020c993`, que não está no histórico da `main`.** A `main` foi reescrita depois da tag, e `9d1c444` tem o mesmo conteúdo. O CI de `020c993` falhou na ingestão do portal CKAN, e o de `9d1c444` passou. As tags `e2` e `e4` já foram criadas sobre commits da `main`.
 - **A branch `docs/adr-0009-e-tag-e3` não tem PR.** Foi criada a partir de `020c993` e precisa de rebase sobre a `main`.
 - **O job do Dagster no agendamento só roda de verdade em 01/12.** Aqui ele rodou inteiro num banco vazio, e o versionamento foi simulado. A primeira execução agendada com as correções ainda não aconteceu.
-- **A issue #17**, da rota `?ap1` no deploy, segue aberta desde a E1.
