@@ -354,8 +354,8 @@ Toda tabela do grafo, com quem a grava, se guarda registro de pessoa e quem pode
 | `dbt_staging.stg_cursos` | dbt | dbt (models/staging/stg_cursos.sql) | não | só o dono do banco | Ofertas do catálogo de cursos, uma por id_curso. |
 | `dbt_staging.stg_estruturas_curriculares` | dbt | dbt (models/staging/stg_estruturas_curriculares.sql) | não | só o dono do banco | Matrizes curriculares, uma por curso canônico. |
 | `dbt_staging.stg_vinculos` | dbt | dbt (models/staging/stg_vinculos.sql) | um vínculo por linha, sem id_discente | só o dono do banco | Vínculos de graduação, um por linha, sem identificação do discente. |
-| `operacional.fila_intervencao` | Consumo | src/etl_reverso/fila_intervencao.py | nome do responsável da coordenação (servidor) e o plano de ação | coordenacao_academica (lê; grava só o andamento) | fila que a coordenação opera; o andamento é dela, as métricas são do ETL reverso |
-| `operacional.fila_intervencao_episodios` | Consumo | src/etl_reverso/fila_intervencao.py | nome do responsável da coordenação (servidor) em cada episódio | coordenacao_academica (lê; grava só o andamento) | passagens encerradas de cada curso pela fila, com o andamento e as métricas na saída |
+| `operacional.fila_intervencao` | Consumo | src/etl_reverso/fila_intervencao.py | nome do responsável da coordenação (servidor), até 2 anos depois do episódio, e o plano de ação | coordenacao_academica (lê; grava só o andamento) | fila que a coordenação opera; o andamento é dela, as métricas são do ETL reverso |
+| `operacional.fila_intervencao_episodios` | Consumo | src/etl_reverso/fila_intervencao.py | nome do responsável da coordenação (servidor) em cada episódio, até 2 anos depois do fim | coordenacao_academica (lê; grava só o andamento) | passagens encerradas de cada curso pela fila, com o andamento e as métricas na saída |
 | `acesso.lotacao_campus` | Controle de acesso | administrador do banco (migração 0030) | login de servidor da secretaria e o campus em que está lotado | secretaria_campus, só as próprias linhas (RLS) | Campi cujos vínculos cada usuário de secretaria_campus enxerga; apagar a linha revoga o acesso |
 
 ## 5. Como manter

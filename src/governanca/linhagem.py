@@ -190,8 +190,10 @@ DADO_PESSOAL = {
     "silver.movimentacoes_vinculos": "um vínculo por linha, com id_discente",
     "dbt_staging.stg_vinculos": "um vínculo por linha, sem id_discente",
     "dbt_intermediate.int_coortes_maduras": "um vínculo por linha, sem id_discente",
-    "operacional.fila_intervencao": "nome do responsável da coordenação (servidor) e o plano de ação",
-    "operacional.fila_intervencao_episodios": "nome do responsável da coordenação (servidor) em cada episódio",
+    "operacional.fila_intervencao": "nome do responsável da coordenação (servidor), até 2 anos depois do "
+                                    "episódio, e o plano de ação",
+    "operacional.fila_intervencao_episodios": "nome do responsável da coordenação (servidor) em cada episódio, "
+                                              "até 2 anos depois do fim",
 }
 
 
