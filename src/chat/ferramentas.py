@@ -147,15 +147,16 @@ def consultar_sql(sql: str, url: Optional[str] = None) -> Dict[str, Any]:
     """Executa um SELECT somente leitura e devolve colunas e até LIMITE_LINHAS linhas."""
     s = validar_sql(sql)
     with conexao_do_pool(url or url_chat()) as conn:
-        conn.read_only = True  # além do papel do banco: a transação já nasce somente leitura
-        # Cursor nomeado (do lado do servidor): o resultado vem em lotes, e uma consulta com milhões de linhas
-        # não é carregada inteira na memória do painel antes do corte em LIMITE_LINHAS.
-        with conn.cursor(name="chat") as cur:
-            cur.execute(s)
-            colunas = [d.name for d in cur.description]
-            if any(PESSOAIS.search(c) for c in colunas):  # alias ou SELECT * que traga coluna pessoal
-                raise SqlRecusado("Dado pessoal não é consultável: o chat só responde com dados agregados.")
-            linhas = cur.fetchmany(LIMITE_LINHAS + 1)
+        with conn.transaction():
+            conn.execute("SET LOCAL TRANSACTION READ ONLY")  # além do papel do banco, sem alterar a conexão no pool
+            # Cursor nomeado (do lado do servidor): o resultado vem em lotes, e uma consulta com milhões de linhas
+            # não é carregada inteira na memória do painel antes do corte em LIMITE_LINHAS.
+            with conn.cursor(name="chat") as cur:
+                cur.execute(s)
+                colunas = [d.name for d in cur.description]
+                if any(PESSOAIS.search(c) for c in colunas):  # alias ou SELECT * que traga coluna pessoal
+                    raise SqlRecusado("Dado pessoal não é consultável: o chat só responde com dados agregados.")
+                linhas = cur.fetchmany(LIMITE_LINHAS + 1)
     return {
         "colunas": colunas,
         "linhas": [[_json(v) for v in linha] for linha in linhas[:LIMITE_LINHAS]],
@@ -207,11 +208,12 @@ def _curto(texto: str, n: int) -> str:
     return primeira if len(primeira) <= n else primeira[: n - 1] + "…"
 
 
-def buscar_documentos(consulta: str, k: int = 5) -> List[Dict[str, Any]]:
+def buscar_documentos(consulta: str, k: Optional[int] = 5) -> List[Dict[str, Any]]:
     """Busca semântica em busca.documentos (cursos, planos de IC, documentação)."""
     from src.busca.buscar import buscar
 
+    limite = 5 if k is None else min(max(int(k), 1), 10)
     return [
         {"tipo": d["tipo"], "titulo": d["titulo"], "conteudo": d["conteudo"][:800]}
-        for d in buscar(consulta, k=min(max(int(k), 1), 10), url=url_chat())
+        for d in buscar(consulta, k=limite, url=url_chat())
     ]

@@ -8,12 +8,15 @@ separador, que variam entre os conjuntos do portal) e gravado em bronze.* como
 texto, do jeito que veio. A procedência do download fica em bronze.ingestoes.
 """
 
+import http.client
 import io
 import json
 import logging
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -106,20 +109,47 @@ DATASETS_CONFIG = {
 }
 
 
-def fetch_package_metadata(package_id: str) -> Dict:
-    """Consulta a API do CKAN para obter metadados completos de um pacote."""
-    url = f"{BASE_URL}/package_show?id={urllib.parse.quote(package_id)}"
-    logger.info(f"Consultando metadados do pacote '{package_id}'...")
+_ERROS_REDE = (
+    http.client.IncompleteRead,
+    http.client.HTTPException,
+    urllib.error.URLError,
+    TimeoutError,
+    OSError,
+)
+
+
+def _ler_com_retentativa(url: str, timeout: int, tentativas: int = 3, espera_base: float = 3.0) -> bytes:
+    """Baixa bytes de uma URL com retentativa e backoff exponencial para quedas transitórias."""
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "UnB-CBL-Challenge/1.0 (Data Science Agent)"},
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        if not data.get("success"):
-            raise RuntimeError(
-                f"Erro ao consultar pacote {package_id}: {data}")
-        return data["result"]
+    ultimo_erro: Optional[Exception] = None
+    for tentativa in range(1, tentativas + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except _ERROS_REDE as exc:
+            ultimo_erro = exc
+            if tentativa < tentativas:
+                atraso = espera_base * (2 ** (tentativa - 1))
+                logger.warning(
+                    "Falha transitória ao baixar %s (tentativa %d/%d: %s). Tentando novamente em %.1fs...",
+                    url, tentativa, tentativas, exc, atraso,
+                )
+                time.sleep(atraso)
+    raise ultimo_erro  # type: ignore[misc]
+
+
+def fetch_package_metadata(package_id: str) -> Dict:
+    """Consulta a API do CKAN para obter metadados completos de um pacote."""
+    url = f"{BASE_URL}/package_show?id={urllib.parse.quote(package_id)}"
+    logger.info(f"Consultando metadados do pacote '{package_id}'...")
+    data = json.loads(_ler_com_retentativa(url, timeout=30).decode("utf-8"))
+    if not data.get("success"):
+        raise RuntimeError(
+            f"Erro ao consultar pacote {package_id}: {data}")
+    return data["result"]
 
 
 def _data(recurso: Dict) -> str:
@@ -151,12 +181,7 @@ def escolher_recurso(resources: List[Dict], pattern: str) -> Optional[Dict]:
 def download_resource(url: str) -> bytes:
     """Baixa um recurso do CKAN e devolve o conteúdo em memória."""
     logger.info(f"Baixando recurso de {url}...")
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "UnB-CBL-Challenge/1.0 (Data Science Agent)"},
-    )
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        conteudo = resp.read()
+    conteudo = _ler_com_retentativa(url, timeout=60)
     logger.info(f"Download concluído ({len(conteudo) / (1024 * 1024):.2f} MB)")
     return conteudo
 

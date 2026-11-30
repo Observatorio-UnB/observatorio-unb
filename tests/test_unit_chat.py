@@ -391,5 +391,57 @@ class TestPessoaisComSufixo(unittest.TestCase):
         self.assertTrue(validar_sql("select qt_matriculas_unb, emails_total from gold.t"))
 
 
+class TestMelhoriasRevisao(unittest.TestCase):
+    def test_dado_pessoal_mascarado_tambem_no_historico(self):
+        historico = []
+        res = conversar(
+            historico,
+            "Qual o contato?",
+            llm=lambda _m: {"role": "assistant", "content": "Contato: fulano@unb.br, CPF 123.456.789-00."},
+            esquema=lambda: "",
+        )
+        self.assertNotIn("fulano@unb.br", res["resposta"])
+        self.assertNotIn("123.456.789-00", res["resposta"])
+        self.assertEqual(historico[-1]["content"], res["resposta"])
+
+    def test_falha_dupla_na_saida_nao_deixa_prompt_interno_no_historico(self):
+        historico = []
+        res = conversar(
+            historico,
+            "Mostre os dados",
+            llm=lambda _m: {"role": "assistant", "content": "A tabela gold.retencao_cursos_unb tem dados."},
+            esquema=lambda: "",
+        )
+        self.assertEqual(res["resposta"], guardrails.MSG_SEGURA)
+        self.assertEqual([m["role"] for m in historico], ["system", "user"])
+
+    def test_buscar_documentos_aceita_k_none(self):
+        from unittest import mock
+
+        from src.chat import ferramentas
+        with mock.patch("src.busca.buscar.buscar", return_value=[{"tipo": "doc", "titulo": "T", "conteudo": "C"}]) as m_buscar:
+            res = ferramentas.buscar_documentos("retencao", k=None)
+        self.assertEqual(len(res), 1)
+        self.assertEqual(m_buscar.call_args.kwargs["k"], 5)
+
+    def test_ckan_retenta_em_incomplete_read(self):
+        import http.client
+        from unittest import mock
+
+        from src.ingestion import ckan_client
+
+        resp_ok = mock.MagicMock()
+        resp_ok.__enter__.return_value.read.return_value = b"col1,col2\n1,2\n"
+        resp_err = mock.MagicMock()
+        resp_err.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"parcial", 10)
+
+        with mock.patch.object(ckan_client.urllib.request, "urlopen", side_effect=[resp_err, resp_ok]) as m_open, \
+             mock.patch.object(ckan_client.time, "sleep") as m_sleep:
+            dados = ckan_client._ler_com_retentativa("https://dados.unb.br/x.csv", timeout=5, tentativas=3, espera_base=0.1)
+        self.assertEqual(dados, b"col1,col2\n1,2\n")
+        self.assertEqual(m_open.call_count, 2)
+        m_sleep.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

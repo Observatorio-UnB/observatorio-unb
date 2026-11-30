@@ -215,6 +215,8 @@ def _rodar_chamada(c: dict, consultas: List[str], ferramenta: Callable[[str, dic
 
 def _resultado(resposta: str, pergunta: str, historico: List[dict], consultas: List[str]) -> Dict[str, Any]:
     resposta = guardrails.limpar(resposta)
+    if historico and historico[-1].get("role") == "assistant":
+        historico[-1] = {**historico[-1], "content": resposta}
     fontes = [pergunta, historico[0]["content"]] + [m["content"] for m in historico if m["role"] == "tool"]
     sem = numeros_sem_fonte(resposta, fontes)
     avisos = [f"Atenção: {', '.join(sem)} não aparece nos dados consultados. Confira esse valor antes de usar."] if sem else []
@@ -251,7 +253,8 @@ def conversar(historico: List[dict], pergunta: str,
             correcao = guardrails.problema_na_saida(texto)
             if correcao:
                 historico.pop()  # a resposta barrada não fica na conversa
-                if refeita:  # já tentou corrigir uma vez: devolve a mensagem segura
+                if refeita:  # já tentou corrigir uma vez: remove também o prompt interno e devolve a mensagem segura
+                    historico.pop()
                     return {"resposta": guardrails.MSG_SEGURA, "consultas": consultas, "avisos": []}
                 refeita = True
                 historico.append({"role": "user", "content": correcao})
