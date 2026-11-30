@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import plotly.colors as plotly_colors
 import plotly.graph_objects as go
 import streamlit as st
 from coortes import (
@@ -125,6 +126,13 @@ def render_heatmap_e_comparador(g, df_coortes_all: pd.DataFrame):
         if piv_val.empty:
             st.info("Sem dados suficientes para montar o heatmap com o filtro atual.")
         else:
+            st.markdown(
+                f"**Como ler:** cada linha é um curso, cada coluna o ano em que os alunos ingressaram. "
+                f"O número na célula é a **{metrica_label.lower()}** desse grupo de ingressantes; "
+                "quanto mais escura a cor, maior o valor. Passe o mouse para ver o total de ingressantes. "
+                "Colunas à direita da linha tracejada (marcadas com ⚠️) ainda não tiveram tempo de se formar "
+                "ou evadir, então seus valores tendem a estar subestimados — não compare com os anos anteriores."
+            )
             anos_rotulo = [
                 f"{a}" if (ULTIMO_ANO_MADURO is None or a <= ULTIMO_ANO_MADURO) else f"{a} ⚠️"
                 for a in anos_hm
@@ -179,7 +187,7 @@ def render_heatmap_e_comparador(g, df_coortes_all: pd.DataFrame):
                     hoverinfo="text",
                     xgap=2,
                     ygap=2,
-                    colorbar={"title": "%"},
+                    colorbar={"title": metrica_label},
                 )
             )
 
@@ -202,7 +210,7 @@ def render_heatmap_e_comparador(g, df_coortes_all: pd.DataFrame):
                     )
                     fig_hm.add_annotation(
                         x=x_fronteira,
-                        y=1.06,
+                        y=1.14,
                         yref="paper",
                         text="← Maduras (8+ anos) | Imaturas (censura à direita) →",
                         showarrow=False,
@@ -211,10 +219,12 @@ def render_heatmap_e_comparador(g, df_coortes_all: pd.DataFrame):
 
             fig_hm.update_layout(
                 height=max(420, 26 * len(piv_val.index) + 120),
-                xaxis_title="Ano de Ingresso (Coorte)",
+                xaxis_title="Ano de ingresso",
+                # type=category: sem isso o Plotly lê "2005" como número e espreme todas as colunas
+                xaxis={"type": "category", "side": "top", "tickangle": -45},
                 yaxis_title="",
                 yaxis={"autorange": "reversed"},
-                margin={"t": 55, "l": 10, "r": 10, "b": 40},
+                margin={"t": 90, "l": 10, "r": 10, "b": 20},
             )
             grafico(fig_hm, width="stretch", key="heatmap_coortes")
 
@@ -263,51 +273,73 @@ def render_heatmap_e_comparador(g, df_coortes_all: pd.DataFrame):
                 st.caption(
                     f"Comparação de evasão entre **{per_a[0]}–{per_a[1]}** e **{per_b[0]}–{per_b[1]}** "
                     f"({len(df_comp)} cursos com {int(min_n_comp)}+ alunos em cada período). "
-                    "Apenas coortes maduras entram aqui, garantindo comparabilidade justa."
+                    "Apenas coortes maduras entram aqui, garantindo comparabilidade justa. "
+                    "**Como ler:** o tempo corre da esquerda para a direita. Cada linha é um curso: se a linha sobe, a evasão aumentou (vermelho, pior); se desce, diminuiu (verde, melhor). Cada curso tem a cor do próprio ponto e do nome. "
+                    "Mostra os 8 cursos com maior alta e os 8 com maior queda; passe o mouse para ver os valores."
                 )
                 piores = df_comp.head(8)
                 melhores = df_comp.tail(8)
                 df_ext = pd.concat([piores, melhores]).drop_duplicates(subset=["curso"]).sort_values("delta_evasao_pp")
 
                 fig_dumb = go.Figure()
-                for _, r in df_ext.iterrows():
-                    cor_linha = "#C23B22" if r["delta_evasao_pp"] > 0 else "#008940"
+                rot_a = f"{per_a[0]}–{per_a[1]}"
+                rot_b = f"{per_b[0]}–{per_b[1]}"
+                # Ponto = cor própria do curso; linha = vermelho (subiu) ou verde (caiu).
+                paleta = plotly_colors.qualitative.Dark24
+                df_ext = df_ext.reset_index(drop=True)
+                # Rótulos à direita: afasta valores próximos para não se sobreporem.
+                ordem = df_ext["evasao_b"].argsort().tolist()
+                gap = max(2.0, np.ptp(df_ext[["evasao_a", "evasao_b"]].to_numpy()) * 0.05)
+                y_rot = {}
+                anterior = -1e9
+                for k in ordem:
+                    anterior = max(float(df_ext.loc[k, "evasao_b"]), anterior + gap)
+                    y_rot[k] = anterior
+                for k, r in df_ext.iterrows():
+                    d = r["delta_evasao_pp"]
+                    cor_linha = "#C23B22" if d > 0 else "#008940"
+                    cor_curso = paleta[k % len(paleta)]
+                    sinal = "+" if d > 0 else "−"
+                    hover = (
+                        f"<b>{r['curso']}</b><br>%{{customdata}}: %{{y:.1f}}%<br>"
+                        f"Variação: {sinal}{dec(abs(d), 1)} p.p.<extra></extra>"
+                    )
                     fig_dumb.add_trace(
                         go.Scatter(
-                            x=[r["evasao_a"], r["evasao_b"]],
-                            y=[r["curso"], r["curso"]],
+                            x=[0, 1],
+                            y=[r["evasao_a"], r["evasao_b"]],
                             mode="lines",
-                            line={"color": cor_linha, "width": 2.5},
+                            line={"color": cor_linha, "width": 2},
+                            opacity=0.55,
                             showlegend=False,
                             hoverinfo="skip",
                         )
                     )
-                fig_dumb.add_trace(
-                    go.Scatter(
-                        x=df_ext["evasao_a"],
-                        y=df_ext["curso"],
-                        mode="markers",
-                        name=f"{per_a[0]}–{per_a[1]}",
-                        marker={"color": "#64748B", "size": 9, "symbol": "circle"},
-                        hovertemplate="<b>%{y}</b><br>" + f"{per_a[0]}–{per_a[1]}: " + "%{x:.1f}%<extra></extra>",
+                    fig_dumb.add_trace(
+                        go.Scatter(
+                            x=[0, 1],
+                            y=[r["evasao_a"], r["evasao_b"]],
+                            mode="markers",
+                            customdata=[rot_a, rot_b],
+                            marker={"color": cor_curso, "size": 11, "line": {"color": "white", "width": 1.5}},
+                            showlegend=False,
+                            hovertemplate=hover,
+                        )
                     )
-                )
-                fig_dumb.add_trace(
-                    go.Scatter(
-                        x=df_ext["evasao_b"],
-                        y=df_ext["curso"],
-                        mode="markers",
-                        name=f"{per_b[0]}–{per_b[1]}",
-                        marker={"color": "#0072B2", "size": 10, "symbol": "diamond"},
-                        hovertemplate="<b>%{y}</b><br>" + f"{per_b[0]}–{per_b[1]}: " + "%{x:.1f}%<extra></extra>",
+                    # Um único annotation: o texto fica na ponta (ax, ay) e a seta sem cabeça liga ao ponto real.
+                    fig_dumb.add_annotation(
+                        x=1, y=r["evasao_b"], xref="x", yref="y",
+                        ax=1.06, ay=y_rot[k], axref="x", ayref="y",
+                        showarrow=True, arrowhead=0, arrowwidth=1, arrowcolor=cor_curso, standoff=6,
+                        text=f"<b>{r['curso']}</b> <span style='color:{cor_linha}'>{sinal}{dec(abs(d), 1)} p.p.</span>",
+                        xanchor="left", font={"size": 11, "color": cor_curso},
                     )
-                )
                 fig_dumb.update_layout(
-                    title="Maiores altas (vermelho) e quedas (verde) na taxa de evasão (%)",
-                    xaxis_title="Taxa de Evasão (%)",
-                    yaxis_title="",
-                    height=max(420, 28 * len(df_ext) + 100),
-                    legend={"orientation": "h", "y": 1.06},
+                    title="Evasão por período: linha sobe = piorou (vermelho) · linha desce = melhorou (verde)",
+                    xaxis={"title": "", "range": [-0.3, 1.1], "side": "top", "tickvals": [0, 1], "ticktext": [rot_a, rot_b], "showgrid": False, "zeroline": False},
+                    yaxis_title="Taxa de Evasão (%)",
+                    height=680,
+                    margin={"r": 340, "t": 90},
                 )
                 grafico(fig_dumb, width="stretch", key="dumbbell_periodos")
 
