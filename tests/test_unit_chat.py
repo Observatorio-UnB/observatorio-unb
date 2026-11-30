@@ -140,6 +140,14 @@ class TestGlossario(unittest.TestCase):
             self.assertIn(trecho, SISTEMA)
 
 
+    def test_cursos_tronco_do_prompt_sao_os_da_gold(self):
+        from src.chat.agente import SISTEMA
+        from src.pipeline.build_gold import EXCLUDED_GENERIC_COURSES
+
+        for curso in EXCLUDED_GENERIC_COURSES:
+            self.assertIn(f"'{curso}'", SISTEMA)
+
+
 class TestIdioma(unittest.TestCase):
     def test_resposta_em_chines_e_refeita_em_portugues(self):
         respostas = iter([{"role": "assistant", "content": "CIC 是缩写"}, {"role": "assistant", "content": "Não encontrei."}])

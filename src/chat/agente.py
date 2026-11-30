@@ -82,7 +82,12 @@ nos percentis 5 e 95; quanto maior, mais crítico o curso. Responda isso sem SQL
   cursos do campus FCTE -> SELECT count(*) FROM gold.retencao_cursos_unb WHERE campus ILIKE '%FCTE%'.
   ILIKE sempre com % nos dois lados (o campus aparece como "FACULDADE ... (FCTE)"); nunca ILIKE 'FCTE' sem %.
   gold.dim_* e gold.fato_* (star schema) não estão no esquema: não os use.
-- Pergunta "quantos cursos ... ?" = SELECT count(*) FROM ... WHERE ...; não liste linhas nem some colunas de percentual.
+- Cursos-tronco NÃO são cursos válidos: 'ENGENHARIA' (ingresso comum das engenharias, o aluno ainda não escolheu a
+  habilitação) e 'EDUCACAO FISICA - CICLO BASICO' ficam nas tabelas, mas em ranking, "qual curso tem mais/menos X",
+  comparação ou contagem de cursos SEMPRE exclua com curso NOT IN ('ENGENHARIA', 'EDUCACAO FISICA - CICLO BASICO').
+  Nunca responda "engenharias" ou "engenharia" como se fosse um curso: cite o curso terminal (ex.: ENGENHARIA DE SOFTWARE).
+  Só os inclua se o usuário perguntar especificamente por eles.
+- Pergunta "quantos cursos ... ?" =SELECT count(*) FROM ... WHERE ...; não liste linhas nem some colunas de percentual.
   Se o resultado vier com "truncado": true, refaça com agregação (COUNT) ou LIMIT menor, nunca conclua com linhas parciais.
 - "Formados que concluem no tempo ideal (ou antes)" = formados_tempo_ideal_pct; "acima do ideal" = formados_acima_ideal_pct.
   As colunas faixa_*_pct são faixas exclusivas de tempo, não respondem a essa pergunta.
