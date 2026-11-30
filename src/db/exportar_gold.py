@@ -21,7 +21,7 @@ from typing import Dict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(BASE_DIR))
-from src.db.conexao import conectar  # noqa: E402
+from src.db.conexao import conexao_do_pool  # noqa: E402
 from src.db.frescor import resumo_para_o_painel  # noqa: E402
 from src.db.tabelas import consultar, ler  # noqa: E402
 
@@ -35,12 +35,16 @@ logger = logging.getLogger("exportar_gold")
 SAIDA = BASE_DIR / "export" / "gold.json"
 TABELAS = (
     "gold.retencao_cursos_unb",
+    "gold.retencao_cursos_coorte",
     "gold.ativos_hoje_cursos_unb",
     "gold.pibic_social_unb",
     "gold.regras_harmonizacao_canonicas",
     "gold.inep_benchmark_cursos_unb",
     # Tabela de consumo da camada transformada (dbt), que responde à pergunta da E1 no painel.
     "dbt_marts.painel_cursos_criticos",
+    # Camada semântica: recortes acima do curso e o registro versionado das definições (E4).
+    "dbt_marts.metricas_por_recorte",
+    "dbt_marts.metricas_definicoes",
 )
 
 
@@ -60,7 +64,7 @@ def montar_snapshot() -> Dict:
     # Atualização da view do painel e SLA (docs/frescor_sla.md). O painel calcula a idade na hora
     # em que é aberto, então a versão do GitHub Pages mostra quando o export envelheceu.
     try:
-        with conectar() as conn:
+        with conexao_do_pool() as conn:
             frescor = resumo_para_o_painel(conn)
     except Exception:
         frescor = None
