@@ -436,7 +436,8 @@ Registro semanal de processo, medições e decisões de engenharia da Squad (Sem
 
 - [ ] Criar a tag `e4` depois do merge deste fechamento (#81).
 - [ ] Defesa de 20 minutos para a banca (#80).
-- [ ] Lacunas de LGPD: retenção dos tópicos do CDC e prazo do nome do responsável nos episódios da fila (`docs/analise_lgpd.md`, seção 4).
+- [ ] Lacuna 1 de LGPD: retenção dos tópicos do CDC (`docs/analise_lgpd.md`, seção 4).
+- [x] Lacuna 2 de LGPD: prazo de 2 anos para o nome do responsável na fila e nos episódios (migração 0034, 29/11/2026).
 
 ## Retrospectiva do ciclo de vida (E1 a E4)
 

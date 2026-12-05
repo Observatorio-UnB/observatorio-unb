@@ -19,6 +19,8 @@ Como empurra (push, depois de cada carga mensal, no pipeline e no Dagster):
   - numa transação: o destino nunca fica com metade de um ciclo;
   - sem sobrescrever o que a coordenação escreveu (status, responsável, plano de ação);
   - curso que sai da RETENÇÃO CRÍTICA fica na tabela com na_fila = false e a data de saída;
+  - 2 anos depois do fim de um episódio, o nome do responsável vira a função, "coordenação do curso",
+    na fila e nos episódios (LGPD, migração 0034); o resto do episódio fica;
   - recusa um ciclo mais antigo que o do destino (export de um banco desatualizado não desfaz o mais
     novo) e recusa origem vazia (dbt não rodou), em vez de tirar todo mundo da fila.
 
@@ -30,7 +32,7 @@ Destino: ETL_REVERSO_DATABASE_URL (ambiente ou .env). Sem ela, o próprio banco 
 
 Uso:
     python3 src/etl_reverso/fila_intervencao.py                    # sincroniza o destino
-    python3 src/etl_reverso/fila_intervencao.py --preparar-destino # cria a tabela num destino novo
+    python3 src/etl_reverso/fila_intervencao.py --preparar-destino # cria ou atualiza as tabelas num destino separado
     python3 src/etl_reverso/fila_intervencao.py --csv export/fila_intervencao.csv
                                                      # a opção nula: o mesmo conteúdo num CSV
 """
@@ -55,9 +57,11 @@ from src.db.conexao import conectar, url_fila_intervencao  # noqa: E402
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger("etl_reverso")
 
-# O que --preparar-destino aplica num destino separado, na ordem (os dois são idempotentes).
+# O que --preparar-destino aplica num destino separado, na ordem (todas idempotentes). Um destino já
+# preparado recebe a mais nova rodando --preparar-destino de novo.
 MIGRACOES_DESTINO = tuple(BASE_DIR / "db" / "migrations" / nome
-                          for nome in ("0029_fila_intervencao.sql", "0031_fila_intervencao_episodios.sql"))
+                          for nome in ("0029_fila_intervencao.sql", "0031_fila_intervencao_episodios.sql",
+                                       "0034_fila_intervencao_prazo_do_responsavel.sql"))
 CLASSIFICACAO_DA_FILA = "RETENÇÃO CRÍTICA"
 ESPERAS_S = (2, 4, 8)
 
@@ -91,6 +95,7 @@ class Resultado:
     atualizados: int
     sairam_da_fila: int
     duracao_ms: int
+    responsaveis_substituidos: int = 0
 
 
 T = TypeVar("T")
@@ -204,13 +209,17 @@ def sincronizar(destino: psycopg.Connection, cursos: List[Dict], versao: str, ci
         """, (ciclo,))
         sairam = cur.rowcount
 
+        # LGPD: 2 anos depois do fim do episódio, o nome do responsável vira a função (migração 0034).
+        substituidos = cur.execute("SELECT operacional.substituir_responsaveis_vencidos()").fetchone()[0]
+
         duracao_ms = int((time.monotonic() - inicio) * 1000)
         cur.execute("""
             INSERT INTO operacional.fila_intervencao_execucoes
-                (ciclo_dados, cursos_na_origem, inseridos, atualizados, sairam_da_fila, duracao_ms)
-            VALUES (%s, %s, %s, %s, %s, %s)
-        """, (ciclo, len(cursos), inseridos, atualizados, sairam, duracao_ms))
-    return Resultado(len(cursos), inseridos, atualizados, sairam, duracao_ms)
+                (ciclo_dados, cursos_na_origem, inseridos, atualizados, sairam_da_fila, duracao_ms,
+                 responsaveis_substituidos)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (ciclo, len(cursos), inseridos, atualizados, sairam, duracao_ms, substituidos))
+    return Resultado(len(cursos), inseridos, atualizados, sairam, duracao_ms, substituidos)
 
 
 def gravar_csv(cursos: List[Dict], versao: str, ciclo: datetime, caminho: Path) -> Path:
@@ -227,7 +236,8 @@ def gravar_csv(cursos: List[Dict], versao: str, ciclo: datetime, caminho: Path) 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--preparar-destino", action="store_true",
-                        help="Aplica as migrações 0029 e 0031 (fila e episódios) no destino (idempotentes).")
+                        help="Aplica as migrações 0029, 0031 e 0034 (fila, episódios e prazo do responsável) "
+                             "no destino (idempotentes).")
     parser.add_argument("--csv", type=Path, help="Grava a fila neste CSV em vez de sincronizar o destino.")
     args = parser.parse_args(argv)
 
@@ -261,7 +271,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                      "Nada foi gravado; a próxima execução leva o destino ao estado atual.")
         return 2
     logger.info(f"Fila de intervenção sincronizada em {resultado.duracao_ms} ms: {resultado.inseridos} novos, "
-                f"{resultado.atualizados} atualizados, {resultado.sairam_da_fila} saíram da fila.")
+                f"{resultado.atualizados} atualizados, {resultado.sairam_da_fila} saíram da fila, "
+                f"{resultado.responsaveis_substituidos} nome(s) de responsável trocado(s) pela função.")
     return 0
 
 

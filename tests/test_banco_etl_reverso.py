@@ -3,7 +3,8 @@ ETL reverso para a fila de intervenção e definição única das métricas (pre
 
   - TestSincronizacao: o comportamento da sincronização sobre cursos montados no teste, numa
     transação desfeita no fim: idempotência, andamento da coordenação preservado, saída e volta à
-    fila, ciclo antigo recusado e o privilégio por coluna do papel coordenacao_academica.
+    fila, ciclo antigo recusado, o privilégio por coluna do papel coordenacao_academica e o prazo de
+    2 anos para o nome do responsável (LGPD, migração 0034).
   - TestMesmoNumero: a fila, o painel e a camada semântica dão o mesmo número para o mesmo curso.
     Pulado se as camadas do dbt não foram construídas.
 
@@ -28,7 +29,7 @@ sys.path.insert(0, str(BASE_DIR))
 from src.db.conexao import conectar  # noqa: E402
 from src.db.migrar import aplicar_migracoes  # noqa: E402
 from src.etl_reverso.coordenacao import ler_fila, registrar_andamento  # noqa: E402
-from src.etl_reverso.fila_intervencao import OrigemInvalida, ler_origem, sincronizar  # noqa: E402
+from src.etl_reverso.fila_intervencao import MIGRACOES_DESTINO, OrigemInvalida, ler_origem, sincronizar  # noqa: E402
 
 CICLO = datetime(2026, 11, 1, 6, 0, tzinfo=timezone.utc)
 VERSAO = "indice_retencao_critica@1.0.0;taxa_evasao_pct@1.0.0"
@@ -156,6 +157,50 @@ class TestSincronizacao(unittest.TestCase):
             self.conn.execute("DELETE FROM operacional.fila_intervencao")
         self.conn.execute("RESET ROLE")
         self.assertEqual(self.fila()["A"]["status"], "EM_ANALISE")
+
+    def test_08_nome_do_responsavel_vira_a_funcao_2_anos_depois_do_episodio(self):
+        """Lacuna 2 de docs/analise_lgpd.md: o nome do servidor não fica guardado para sempre."""
+        sincronizar(self.conn, [curso("A", 90), curso("B", 80), curso("C", 70)], VERSAO, CICLO)
+        self.conn.execute("""UPDATE operacional.fila_intervencao
+                             SET status = 'CONCLUIDO', responsavel = 'coord.' || lower(nome_curso),
+                                 plano_de_acao = 'tutoria'""")
+        sincronizar(self.conn, [curso("A", 90)], VERSAO, CICLO + timedelta(days=30))       # B e C saem
+        # B saiu da fila há exatamente 2 anos; C, há 2 anos menos um dia.
+        for nome, dias_a_menos in (("B", 0), ("C", 1)):
+            for tabela in ("fila_intervencao", "fila_intervencao_episodios"):
+                self.conn.execute(f"""UPDATE operacional.{tabela}
+                                      SET saiu_da_fila_em = (current_date - interval '2 years')::date + %s
+                                      WHERE nome_curso = %s""", (dias_a_menos, nome))
+
+        r = sincronizar(self.conn, [curso("A", 90)], VERSAO, CICLO + timedelta(days=60))
+        self.assertEqual(r.responsaveis_substituidos, 2, "a linha da fila e o episódio de B")
+        fila = self.fila()
+        self.assertEqual({nome: fila[nome]["responsavel"] for nome in "ABC"},
+                         {"A": "coord.a", "B": "coordenação do curso", "C": "coord.c"})
+        with self.conn.cursor(row_factory=dict_row) as cur:
+            episodios = {e["nome_curso"]: e for e in cur.execute(
+                "SELECT * FROM operacional.fila_intervencao_episodios").fetchall()}
+        self.assertEqual((episodios["B"]["responsavel"], episodios["B"]["status_final"], episodios["B"]["plano_de_acao"]),
+                         ("coordenação do curso", "CONCLUIDO", "tutoria"))
+        self.assertEqual(episodios["C"]["responsavel"], "coord.c")
+        self.assertEqual(self.conn.execute("""SELECT responsaveis_substituidos FROM operacional.fila_intervencao_execucoes
+                                              ORDER BY id DESC LIMIT 1""").fetchone()[0], 2)
+
+        r = sincronizar(self.conn, [curso("A", 90)], VERSAO, CICLO + timedelta(days=90))
+        self.assertEqual(r.responsaveis_substituidos, 0, "o nome já trocado não conta de novo")
+
+    def test_09_so_o_etl_reverso_troca_o_nome(self):
+        self.conn.execute("SET LOCAL ROLE coordenacao_academica")
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege), self.conn.transaction():
+            self.conn.execute("SELECT operacional.substituir_responsaveis_vencidos()")
+        self.conn.execute("RESET ROLE")
+
+    def test_10_destino_ja_preparado_recebe_a_migracao_nova(self):
+        """--preparar-destino roda de novo as migrações da fila num destino separado: todas idempotentes."""
+        self.assertIn("0034_fila_intervencao_prazo_do_responsavel.sql", [m.name for m in MIGRACOES_DESTINO])
+        for migracao in MIGRACOES_DESTINO:
+            self.conn.execute(migracao.read_text(encoding="utf-8"))
+        self.assertEqual(sincronizar(self.conn, [curso("A", 90)], VERSAO, CICLO).responsaveis_substituidos, 0)
 
 
 class TestCoordenacao(TestSincronizacao):
